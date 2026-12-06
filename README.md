@@ -1,5 +1,7 @@
 # Muntra
 
+![Muntra: analytics without the surveillance circus](docs/img/muntra-banner.jpg)
+
 The sales-pitch: This tracker on your site is ~1 KB minified, async, no dependencies! 
 Lightweight, GDPR-friendly web analytics. Nothing "phoning home". 
 **Single Go binary, ~22 MB image, ~50 MB RSS regardless of traffic.** 
