@@ -59,6 +59,7 @@ func (w *Worker) runOnce(ctx context.Context) error {
 		{"sessions_daily.bounces", w.sessionsDailyBounces},
 		{"referrers_daily", w.referrersDaily},
 		{"countries_daily", w.countriesDaily},
+		{"bots_daily", w.botsDaily},
 	}
 	for _, s := range steps {
 		if err := s.fn(ctx); err != nil {
@@ -157,6 +158,46 @@ WHERE created_at >= date_trunc('day', NOW() - INTERVAL '1 day')
 GROUP BY site_id, day, referrer_domain
 ON CONFLICT (site_id, day, referrer_domain) DO UPDATE
 SET views = EXCLUDED.views, visitors = EXCLUDED.visitors
+`
+	_, err := w.pg.Pool().Exec(ctx, q)
+	return err
+}
+
+// botsDaily aggregates bot_events into permanent per-day counts.
+//
+// This one matters more than the others: bot_events is deleted on a schedule
+// (internal/retention), so if a day is not rolled up before its rows expire,
+// that day is gone for good. The human rollups read raw_events, which is never
+// pruned, so a missed window there is merely stale rather than lost.
+//
+// Hence the wider recompute window: 7 days instead of the 1-2 the others use.
+// Bot volume is a fraction of pageview volume, so recomputing a week every
+// tick is cheap, and it means Muntra can be down for several days without
+// losing history permanently.
+func (w *Worker) botsDaily(ctx context.Context) error {
+	const q = `
+INSERT INTO bots_daily (site_id, day, bot_name, operator, category, visits, verified_visits, distinct_ips)
+SELECT
+    site_id,
+    date_trunc('day', created_at)::date AS day,
+    COALESCE(bot_name, 'unknown') AS bot_name,
+    COALESCE(MAX(operator), '')   AS operator,
+    COALESCE(MAX(category), '')   AS category,
+    COUNT(*)                      AS visits,
+    COUNT(*) FILTER (WHERE verified) AS verified_visits,
+    COUNT(DISTINCT ip)            AS distinct_ips
+FROM bot_events
+WHERE created_at >= date_trunc('day', NOW() - INTERVAL '7 days')
+GROUP BY site_id, day, COALESCE(bot_name, 'unknown')
+ON CONFLICT (site_id, day, bot_name) DO UPDATE
+SET operator = EXCLUDED.operator,
+    category = EXCLUDED.category,
+    visits = EXCLUDED.visits,
+    verified_visits = EXCLUDED.verified_visits,
+    -- Never let a recompute lower the address count: once scrubbing has nulled
+    -- older addresses, a later recompute of the same day would count fewer
+    -- distinct values and silently rewrite history downward.
+    distinct_ips = GREATEST(bots_daily.distinct_ips, EXCLUDED.distinct_ips)
 `
 	_, err := w.pg.Pool().Exec(ctx, q)
 	return err

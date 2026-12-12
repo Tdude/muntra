@@ -16,7 +16,9 @@ import (
 	"github.com/Tdude/muntra/internal/collect"
 	"github.com/Tdude/muntra/internal/config"
 	"github.com/Tdude/muntra/internal/flush"
+	"github.com/Tdude/muntra/internal/geo"
 	"github.com/Tdude/muntra/internal/migrate"
+	"github.com/Tdude/muntra/internal/retention"
 	"github.com/Tdude/muntra/internal/rollup"
 	"github.com/Tdude/muntra/internal/salt"
 	"github.com/Tdude/muntra/internal/store"
@@ -63,17 +65,30 @@ func main() {
 	saltSvc := salt.New(redis)
 	go saltSvc.Run(ctx)
 
+	geoResolver := geo.New(cfg.GeoIPDB)
+	go geoResolver.Run(ctx)
+
 	flusher := flush.New(redis, pg, cfg.FlushInterval, cfg.FlushBatchSize)
 	go flusher.Run(ctx)
 
 	rollupWorker := rollup.New(pg, cfg.RollupInterval)
 	go rollupWorker.Run(ctx)
 
+	// Ages out bot_events: scrubs raw addresses first, deletes rows later.
+	// Without it the one table that stores raw IPs would keep them forever.
+	retentionWorker := retention.New(pg, cfg.RetentionInterval, cfg.BotIPRetentionDays, cfg.BotRetentionDays)
+	go retentionWorker.Run(ctx)
+
 	apiHandler := api.NewHandler(pg, cfg.AllowedSites)
 	authed := auth.BearerToken(cfg.DashboardToken)
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /collect", collect.NewHandler(redis, saltSvc, cfg.AllowedSites, cfg.SiteOrigins))
+	mux.HandleFunc("POST /collect", collect.NewHandler(redis, saltSvc, geoResolver, cfg.AllowedSites, cfg.SiteOrigins))
+	// Server-to-server bot reports. Crawlers do not run the tracker JS, so the
+	// SvelteKit hook reports them here instead. Shared-secret auth, not an
+	// Origin allowlist: the caller is a server, and without the secret anyone
+	// could inflate a tenant's bot numbers.
+	mux.HandleFunc("POST /collect/bot", collect.NewBotHandler(redis, geoResolver, cfg.AllowedSites, cfg.IngestToken))
 	mux.HandleFunc("GET /script.js", tracker.Handler())
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -84,6 +99,10 @@ func main() {
 	mux.Handle("GET /api/timeseries", authed(http.HandlerFunc(apiHandler.Timeseries)))
 	mux.Handle("GET /api/breakdown", authed(http.HandlerFunc(apiHandler.Breakdown)))
 	mux.Handle("GET /api/live", authed(http.HandlerFunc(apiHandler.Live)))
+	mux.Handle("GET /api/bots/summary", authed(http.HandlerFunc(apiHandler.BotsSummary)))
+	mux.Handle("GET /api/bots/breakdown", authed(http.HandlerFunc(apiHandler.BotsBreakdown)))
+	// Long-range history comes from bots_daily, which outlives the raw rows.
+	mux.Handle("GET /api/bots/history", authed(http.HandlerFunc(apiHandler.BotsHistory)))
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,

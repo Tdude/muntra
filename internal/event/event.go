@@ -17,6 +17,52 @@ type Incoming struct {
 	Data       map[string]any `json:"data"`
 }
 
+// BotIncoming is what a trusted server (the SvelteKit hook) POSTs to
+// /collect/bot. Unlike Incoming this never comes from a browser, so it is
+// authenticated with a shared secret rather than an Origin allowlist, and it
+// carries the original visitor's User-Agent rather than the caller's.
+type BotIncoming struct {
+	SiteID string `json:"site_id"`
+	URL    string `json:"url"`
+	// UserAgent of the bot that made the page request, forwarded verbatim.
+	UserAgent string `json:"user_agent"`
+	// Contact is the RFC 9110 From: header, if the client sent one.
+	Contact string `json:"contact,omitempty"`
+	// SignatureAgent is the Web Bot Auth Signature-Agent header, if present.
+	SignatureAgent string `json:"signature_agent,omitempty"`
+	// IP is the bot's own address, forwarded by the reporting server. Required
+	// for anything useful: the TCP connection carrying this report comes from
+	// the app container, so Muntra cannot see the bot's address itself.
+	// Used for geolocation and for forward-confirmed reverse DNS.
+	IP string `json:"ip,omitempty"`
+	// Country may be supplied when the caller already resolved it; otherwise
+	// Muntra resolves it from IP above.
+	Country string `json:"country,omitempty"`
+}
+
+// BotEvent is what we LPUSH to the bot queue and COPY into bot_events.
+type BotEvent struct {
+	SiteID         string `json:"site_id"`
+	URLPath        string `json:"url_path"`
+	BotName        string `json:"bot_name,omitempty"`
+	Operator       string `json:"operator,omitempty"`
+	Category       string `json:"category,omitempty"`
+	UserAgent      string `json:"user_agent,omitempty"`
+	Country        string `json:"country,omitempty"`
+	Contact        string `json:"contact,omitempty"`
+	SignatureAgent string `json:"signature_agent,omitempty"`
+	Source         string `json:"source"`
+	// IP is stored raw for bot rows only; see schema/0006_bot_origins.sql for
+	// why this one table is exempt from the no-raw-IP rule.
+	IP string `json:"ip,omitempty"`
+	// PTR, Verified and VerifiedOperator are filled by the flush worker, off
+	// the request path, because DNS is far too slow to do during ingest.
+	PTR              string    `json:"ptr,omitempty"`
+	Verified         bool      `json:"verified,omitempty"`
+	VerifiedOperator string    `json:"verified_operator,omitempty"`
+	CreatedAt        time.Time `json:"created_at"`
+}
+
 // Enriched is what we LPUSH to Redis (and eventually COPY into raw_events).
 type Enriched struct {
 	SiteID           string         `json:"site_id"`

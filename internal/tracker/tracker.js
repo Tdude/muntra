@@ -25,14 +25,15 @@
     try {
       var body = JSON.stringify({
         site_id: siteId,
-        url: location.href,
+        // Never location.href: the #fragment can hold a secret (Fulla puts
+        // its decryption key there) and must not leave the browser.
+        url: location.origin + location.pathname + location.search,
         referrer: document.referrer,
         screen: screen.width + 'x' + screen.height,
         viewport: (window.innerWidth || 0) + 'x' + (window.innerHeight || 0),
         timezone: tz,
         pixel_ratio: window.devicePixelRatio || 1,
         language: navigator.language,
-        title: document.title,
         name: name || 'pageview',
         data: data || null
       });
