@@ -4,6 +4,9 @@
 *.bak
 .DS_Store
 
+# Geo database (downloaded, licensed separately)
+/geo/
+
 # Go build artifacts
 /muntra
 /out

@@ -63,6 +63,15 @@ services:
       MUNTRA_FLUSH_INTERVAL: ${MUNTRA_FLUSH_INTERVAL:-60s}
       MUNTRA_FLUSH_BATCH_SIZE: ${MUNTRA_FLUSH_BATCH_SIZE:-500}
       MUNTRA_ROLLUP_INTERVAL: ${MUNTRA_ROLLUP_INTERVAL:-15m}
+      # Write token for POST /collect/bot. Empty = falls back to the dashboard token.
+      MUNTRA_INGEST_TOKEN: ${MUNTRA_INGEST_TOKEN:-}
+      MUNTRA_BOT_IP_RETENTION_DAYS: ${MUNTRA_BOT_IP_RETENTION_DAYS:-30}
+      MUNTRA_BOT_RETENTION_DAYS: ${MUNTRA_BOT_RETENTION_DAYS:-180}
+      MUNTRA_BOT_RETENTION_MAX_DAYS: ${MUNTRA_BOT_RETENTION_MAX_DAYS:-365}
+    # Country lookup: put country.mmdb (DB-IP Lite or GeoLite2-Country) in ./geo.
+    # No file = country stays empty; nothing fails.
+    volumes:
+      - ${MUNTRA_GEO_DIR:-./geo}:/geo:ro
     healthcheck:
       test: ["CMD", "/muntra", "healthcheck"]
       interval: 30s

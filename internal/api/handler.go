@@ -213,18 +213,12 @@ const (
 // defaultBreakdownLimit for anything empty, non-numeric, non-positive, or
 // above maxBreakdownLimit.
 //
-// Learned the hard way in production: a caller that wants a complete
-// per-URL view-count map (e.g. to build a "reads" badge per page) has to
-// ask for a limit well above the default — say 5000, to cover every URL on
-// a site. An earlier version of this handler capped accepted values at 500,
-// so that request was silently rejected and fell back to the 100-item
-// default. The query itself is ORDER BY y DESC LIMIT N — a top-N
-// leaderboard — so anything below the cutoff wasn't undercounted, it was
-// simply missing from the response: a 200 with a truncated array, no error.
-// Any URL outside the top 100 by traffic (a brand-new page, or one that
-// just isn't a top performer) silently reported as zero. If you're building
-// a "give me every URL" consumer on top of /api/breakdown, make sure your
-// requested limit is actually below this cap, or raise the cap to match.
+// Regression guard: callers that want a complete per-URL view-count map
+// (idun-ui's page-views/design-views endpoints) ask for limit=5000. With an
+// earlier cap of 500 that request was silently rejected and this fell back
+// to the 100-item default — so any URL outside the top 100 by traffic
+// (every new page, and any page that just isn't a top performer) vanished
+// from the map entirely and read as 0 rather than its real, nonzero count.
 func parseBreakdownLimit(raw string) int {
 	if raw == "" {
 		return defaultBreakdownLimit

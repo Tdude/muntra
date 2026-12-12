@@ -2,11 +2,11 @@ package api
 
 import "testing"
 
-// Regression test for a real production incident: a consumer building a
-// complete per-URL view-count map requested limit=5000 to cover every page
-// on a site. A stale cap here silently downgraded that to the 100-item
-// default, which drops every URL outside the top 100 by traffic from the
-// response — read by the client as "zero views" for a real, nonzero page.
+// Regression test for the 2026-09-30 "0 reads" bug: idun-ui's
+// page-views/design-views endpoints request limit=5000 to get a complete
+// per-URL view-count map. A stale cap here silently downgrades that to the
+// 100-item default, which drops every URL outside the top 100 by traffic
+// from the response — read by the client as "0 reads" for a real page.
 func TestParseBreakdownLimit(t *testing.T) {
 	cases := []struct {
 		name string
